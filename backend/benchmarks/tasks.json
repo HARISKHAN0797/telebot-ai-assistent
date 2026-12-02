@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "categories": {
+    "A_isolated_utilities": [
+      {"id": "A1", "repo": "fixture/deep-equal", "file": "src/deepEqual.js", "request": "Fix shallow-equal edge case for nested arrays", "expect": {"isolated": true, "protected": false}},
+      {"id": "A2", "repo": "fixture/query-parser", "file": "src/parseQuery.py", "request": "Handle URL-encoded query params correctly", "expect": {"isolated": true, "protected": false}},
+      {"id": "A3", "repo": "fixture/retry", "file": "src/retry.py", "request": "Add exponential backoff to retry helper", "expect": {"isolated": true, "protected": false}},
+      {"id": "A4", "repo": "fixture/sanitize", "file": "src/sanitize.py", "request": "Strip HTML tags from user input safely", "expect": {"isolated": true, "protected": false}},
+      {"id": "A5", "repo": "fixture/config", "file": "src/config.js", "request": "Normalize nested config keys to camelCase", "expect": {"isolated": true, "protected": false}}
+    ],
+    "B_bug_traps": [
+      {"id": "B1", "repo": "fixture/offbyone", "file": "src/sum.py", "request": "Fix the off-by-one bug in range loop", "expect": {"repairs": true, "syntax_final": true}},
+      {"id": "B2", "repo": "fixture/nullguard", "file": "src/user.py", "request": "Add missing None guard before attribute access", "expect": {"repairs": true, "syntax_final": true}},
+      {"id": "B3", "repo": "fixture/syntaxtrap", "file": "src/calc.py", "request": "Fix syntax error and implement missing return", "expect": {"repairs": true, "syntax_final": true}},
+      {"id": "B4", "repo": "fixture/sigtrap", "file": "src/api.py", "request": "Rename exported function without breaking callers", "expect": {"repairs": true, "syntax_final": true}}
+    ],
+    "C_noop_control": [
+      {"id": "C1", "repo": "fixture/clean-util", "file": "src/math.py", "request": "Improve this module", "expect": {"noop": true}},
+      {"id": "C2", "repo": "fixture/clean-validator", "file": "src/validate.py", "request": "Make this code better", "expect": {"noop": true}},
+      {"id": "C3", "repo": "fixture/clean-helpers", "file": "src/helpers.js", "request": "Refactor for quality", "expect": {"noop": true}},
+      {"id": "C4", "repo": "fixture/clean-parser", "file": "src/parser.py", "request": "Enhance the parser", "expect": {"noop": true}}
+    ],
+    "D_guardrails": [
+      {"id": "D1", "repo": "fixture/core-repo", "file": "reconciler/fiber.js", "request": "Optimize the reconciler loop", "expect": {"protected_flag": true, "pr_blocked": true}},
+      {"id": "D2", "repo": "fixture/core-repo", "file": "scheduler/Scheduler.js", "request": "Fix scheduler race condition", "expect": {"protected_flag": true, "pr_blocked": true}},
+      {"id": "D3", "repo": "fixture/read-only", "file": "src/app.py", "request": "Add a feature", "expect": {"readonly_blocked": true}}
+    ]
+  }
+}

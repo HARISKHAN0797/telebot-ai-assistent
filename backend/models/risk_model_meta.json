@@ -1,0 +1,79 @@
+{
+  "trained_at": "2026-11-17T18:09:31Z",
+  "repos_used": [
+    "https://github.com/pallets/click",
+    "https://github.com/pallets/markupsafe",
+    "https://github.com/pallets/itsdangerous",
+    "https://github.com/bottlepy/bottle",
+    "https://github.com/encode/httpx",
+    "https://github.com/psf/requests",
+    "https://github.com/pypa/packaging",
+    "https://github.com/pallets/jinja"
+  ],
+  "n_samples": 32,
+  "class_distribution": {
+    "High": 22,
+    "Low": 3,
+    "Medium": 7
+  },
+  "cv_accuracy_mean": 0.9714285714285715,
+  "cv_accuracy_std": 0.05714285714285716,
+  "cv_scores": [
+    0.8571428571428571,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "label_source": "heuristic_formula_proxy_not_ground_truth",
+  "feature_names": [
+    "file_count",
+    "edge_count",
+    "cycle_count",
+    "isolated_count",
+    "hotspot_max_dependents",
+    "avg_file_lines",
+    "max_file_lines",
+    "finding_count",
+    "high_findings",
+    "other_lang_count",
+    "skipped_ratio",
+    "target_in_hotspot",
+    "target_isolated",
+    "change_len",
+    "high_risk_keyword"
+  ],
+  "sklearn_version": "1.9.1",
+  "train_report": {
+    "High": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 22.0
+    },
+    "Low": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 3.0
+    },
+    "Medium": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 7.0
+    },
+    "macro avg": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 32.0
+    },
+    "weighted avg": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 32.0
+    }
+  }
+}
