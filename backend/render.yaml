@@ -1,0 +1,52 @@
+# Render Blueprint - TELEBOT backend (FastAPI)
+# Docs: https://render.com/docs/blueprint-spec
+#
+# Deploy: Render Dashboard -> New -> Blueprint -> connect this repo.
+# The service root directory is backend/ (set below).
+services:
+  - type: web
+    name: telebot-api
+    runtime: python
+    rootDir: backend
+    plan: starter # free tier sleeps; use 'starter' for always-on
+    buildCommand: pip install -r requirements.txt
+    # Single worker required: rate limiter and idempotency store are in-memory.
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      # --- Secrets (set values in Render dashboard; never commit real values) ---
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+      - key: TELEGRAM_SECRET_TOKEN
+        sync: false
+      - key: TELEBOT_API_KEY
+        sync: false
+      - key: GITHUB_APP_CLIENT_ID
+        sync: false
+      - key: GITHUB_APP_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_TOKEN_ENCRYPTION_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false # e.g. postgresql://user:pass@host:5432/telebot (Render Postgres or Neon)
+      # --- Non-secret configuration ---
+      - key: PYTHON_VERSION
+        value: "3.12.11"
+      - key: BACKEND_PUBLIC_URL
+        sync: false # https://<this-service>.onrender.com - used for OAuth callback + webhook
+      - key: FRONTEND_URL
+        sync: false # https://<your-app>.vercel.app
+      - key: CORS_ORIGINS
+        sync: false # same as FRONTEND_URL (comma-separate for multiple)
+      - key: SESSION_COOKIE_SAMESITE
+        value: "none" # required: frontend (vercel.app) and backend (onrender.com) are cross-site
+      - key: OPENROUTER_MODEL
+        value: "deepseek/deepseek-chat"
+      - key: OPENROUTER_REQUEST_TIMEOUT
+        value: "90"

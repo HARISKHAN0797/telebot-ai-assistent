@@ -268,8 +268,10 @@ def test_timeout_error_classification():
     
     # Mock GitHub service to avoid real API calls
     with patch('app.services.ai_service.client') as mock_client, \
+         patch('app.services.ai_service.openrouter_client') as mock_or, \
          patch('app.services.ai_service.GitHubService') as mock_github:
         mock_client.chat.completions.create.side_effect = mock_create
+        mock_or.chat.completions.create.side_effect = mock_create
         mock_github.extract_owner_repo_from_url.return_value = ("test", "repo")
         mock_github.get_repository_info.return_value = {"default_branch": "main"}
         mock_github.get_repository_tree.return_value = {
@@ -333,10 +335,12 @@ def test_503_service_unavailable_retry():
             raise Exception("503 Service Unavailable")
         return mock_response
 
-    # Mock GitHub service to avoid real API calls
+    # Patch both client aliases: the provider-failure fallback uses openrouter_client
     with patch('app.services.ai_service.client') as mock_client, \
+         patch('app.services.ai_service.openrouter_client') as mock_or, \
          patch('app.services.ai_service.GitHubService') as mock_github:
         mock_client.chat.completions.create.side_effect = mock_create
+        mock_or.chat.completions.create.side_effect = mock_create
         mock_github.extract_owner_repo_from_url.return_value = ("test", "repo")
         mock_github.get_repository_info.return_value = {"default_branch": "main"}
         mock_github.get_repository_tree.return_value = {
@@ -1003,3 +1007,97 @@ def test_meaningful_changes_mixed_doc_and_code():
         {"file": "app.py", "line": 1, "old": "# c", "new": "# c2"},
     ]
     assert AIService._validate_meaningful_changes(changes) is True
+
+
+# --- Phase 2 Step 4.1: impact -> risk integration tests ---
+
+def _impact(direct=None, indirect=None, level="LOW", tests=None):
+    return {
+        "impact_level": level,
+        "directly_affected_files": direct or [],
+        "indirectly_affected_files": indirect or [],
+        "candidate_test_files": tests or [],
+        "counts": {"direct": len(set(direct or [])), "indirect": len(set(indirect or []))},
+    }
+
+
+def test_risk_without_impact_unchanged():
+    base = AIService.assess_modification_risk("add logging", ["utils.py"], [{"file": "utils.py"}])
+    assert base["risk_level"] == "Low"
+    assert base["risk_score"] < 30
+
+
+def test_risk_direct_impact_elevates_score():
+    low = AIService.assess_modification_risk("add logging", ["utils.py"], [{"file": "utils.py"}])
+    imp = _impact(direct=["a.py", "b.py"], indirect=["c.py"], level="MEDIUM")
+    high = AIService.assess_modification_risk("add logging", ["utils.py"], [{"file": "utils.py"}], impact=imp)
+    assert high["risk_score"] > low["risk_score"]
+    assert any("dependency impact" in r.lower() for r in high["reasons"])
+
+
+def test_risk_high_impact_never_low():
+    imp = _impact(direct=["x.py"], level="HIGH")
+    res = AIService.assess_modification_risk("minor tweak", ["utils.py"], [{"file": "utils.py"}], impact=imp)
+    assert res["risk_score"] >= 25
+    assert res["risk_level"] in ("Medium", "High")
+
+
+def test_risk_duplicate_affected_files_not_double_counted():
+    imp = _impact(direct=["a.py", "a.py"], indirect=["a.py", "c.py"], level="MEDIUM")
+    res = AIService.assess_modification_risk("tweak", ["utils.py"], [], impact=imp)
+    # affected = {a.py, c.py} = 2 unique files, n_direct = 1 -> +8 limited
+    assert res["risk_score"] == 8
+
+
+def test_risk_candidate_tests_not_coverage():
+    imp = _impact(tests=["test_a.py", "test_b.py"])
+    res = AIService.assess_modification_risk("tweak", ["utils.py"], [], impact=imp)
+    # candidate tests add explanation but no score
+    assert res["risk_score"] == 0
+    assert any("candidate test" in r.lower() for r in res["reasons"])
+
+
+def test_risk_missing_impact_safe():
+    res = AIService.assess_modification_risk("tweak", None, None, impact=None)
+    assert res["risk_level"] in ("Low", "Medium", "High")
+    res2 = AIService.assess_modification_risk("tweak", ["utils.py"], [], impact={})
+    assert res2["risk_score"] == 0
+
+
+def test_generate_modification_response_has_impact_and_risk():
+    """Workflow integration: result exposes both impact_analysis and risk fields,
+    and risk assessment receives the impact dict."""
+    fake_impact = _impact(direct=["dep.py"], level="MEDIUM")
+    fake_risk = {"risk_level": "Medium", "risk_score": 23,
+                 "reasons": ["dependency impact"], "recommendations": []}
+    code_changes = {
+        "changes": [{"file": "utils.py", "line": 1, "old": "x = 1", "new": "x = 2"}],
+        "syntax_issues": [], "target_files": ["utils.py"],
+        "file_contents": {"utils.py": "x = 1"}, "provider": "openrouter",
+    }
+    with patch.object(AIService, "generate_code_changes", return_value=code_changes), \
+         patch.object(AIService, "generate_diff_preview", return_value={"file": "utils.py", "changes": [], "unified_diff": ""}), \
+         patch("app.services.change_impact.analyze_impact", return_value=fake_impact) as m_impact, \
+         patch.object(AIService, "assess_modification_risk", return_value=fake_risk) as m_risk:
+        result = AIService.generate_code_modification("https://github.com/o/r", "do thing", ["utils.py"])
+    assert result["impact_analysis"] == fake_impact
+    assert result["risk_level"] == "Medium"
+    assert m_impact.called
+    assert m_risk.call_args.kwargs.get("impact") == fake_impact
+
+
+def test_generate_modification_missing_impact_safe():
+    """If impact analysis fails, modification still completes with impact_analysis=None."""
+    code_changes = {
+        "changes": [{"file": "utils.py", "line": 1, "old": "x = 1", "new": "x = 2"}],
+        "syntax_issues": [], "target_files": ["utils.py"],
+        "file_contents": {}, "provider": "openrouter",
+    }
+    fake_risk = {"risk_level": "Low", "risk_score": 0, "reasons": [], "recommendations": []}
+    with patch.object(AIService, "generate_code_changes", return_value=code_changes), \
+         patch.object(AIService, "generate_diff_preview", return_value={"file": "utils.py", "changes": [], "unified_diff": ""}), \
+         patch("app.services.change_impact.analyze_impact", side_effect=RuntimeError("boom")), \
+         patch.object(AIService, "assess_modification_risk", return_value=fake_risk) as m_risk:
+        result = AIService.generate_code_modification("https://github.com/o/r", "do thing", ["utils.py"])
+    assert result["impact_analysis"] is None
+    assert m_risk.call_args.kwargs.get("impact") is None

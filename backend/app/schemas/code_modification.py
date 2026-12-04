@@ -40,3 +40,4 @@ class CodeModificationResponse(BaseModel):
     attempt_count: Optional[int] = Field(default=None, description="Number of generation attempts incl. self-repair")
     repair_history: Optional[list] = Field(default=None, description="Per-attempt repair metadata")
     signature_changes: Optional[list] = Field(default=None, description="Exported signature changes detected")
+    impact_analysis: Optional[dict] = Field(default=None, description="Change impact analysis results")

@@ -19,10 +19,16 @@ SQLALCHEMY_DATABASE_URL = os.getenv(
     f"sqlite:///{os.path.join(database_dir, 'telebot.db')}"
 )
 
-# Create engine
+# Create engine - check_same_thread is SQLite-specific; other drivers
+# (e.g. Postgres on Render) must not receive it.
+_connect_args = (
+    {"check_same_thread": False}
+    if SQLALCHEMY_DATABASE_URL.startswith("sqlite")
+    else {}
+)
 engine = create_engine(
     SQLALCHEMY_DATABASE_URL,
-    connect_args={"check_same_thread": False}
+    connect_args=_connect_args,
 )
 
 # Create SessionLocal class

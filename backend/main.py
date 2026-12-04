@@ -139,20 +139,35 @@ try:
 except Exception as _db_exc:
     logger.error(f"Database initialization failed: {_db_exc}")
 
-# Configure CORS
+# Configure CORS - comma-separated origins via CORS_ORIGINS env var.
+# Defaults to local dev origins; production must set the deployed frontend URL.
+_cors_origins = [
+    o.strip()
+    for o in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:5173,http://localhost:3000",
+    ).split(",")
+    if o.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        o.strip()
-        for o in os.getenv(
-            "CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:3000"
-        ).split(",")
-        if o.strip()
-    ],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+def _session_cookie_samesite() -> str:
+    """SameSite for the TELEBOT session cookie.
+
+    'lax' works for same-site dev. Production frontends on a different site
+    (e.g. *.vercel.app -> *.onrender.com) require 'none' so the browser sends
+    the cookie on credentialed cross-site requests. 'none' requires Secure,
+    which is already set for HTTPS requests.
+    """
+    value = (os.getenv("SESSION_COOKIE_SAMESITE") or "lax").strip().lower()
+    return value if value in ("lax", "strict", "none") else "lax"
 
 
 # Rate limiting middleware - uses the real client IP for every endpoint.
@@ -233,7 +248,7 @@ async def activity_log_middleware(request: Request, call_next):
             value=new_sid,
             max_age=60 * 60 * 24 * 30,
             httponly=True,
-            samesite="lax",
+            samesite=_session_cookie_samesite(),
             secure=is_https,
             path="/",
         )
@@ -315,7 +330,7 @@ def _ensure_session_id(request: Request, response: Response) -> str:
         value=session_id,
         max_age=60 * 60 * 24 * 30,  # 30 days
         httponly=True,
-        samesite="lax",
+        samesite=_session_cookie_samesite(),
         secure=is_https,
         path="/",
     )
@@ -848,7 +863,8 @@ async def modify_code(request: CodeModificationRequest, http_request: Request):
             fallback_used=modification_result.get("fallback_used"),
             attempt_count=modification_result.get("attempt_count"),
             repair_history=modification_result.get("repair_history"),
-            signature_changes=modification_result.get("signature_changes")
+            signature_changes=modification_result.get("signature_changes"),
+            impact_analysis=modification_result.get("impact_analysis")
         )
 
         logger.info(f"Successfully generated code modifications: {modification_result['risk_level']}")
@@ -1001,7 +1017,7 @@ async def github_auth_callback(
             value=new_session_id,
             max_age=60 * 60 * 24 * 30,
             httponly=True,
-            samesite="lax",
+            samesite=_session_cookie_samesite(),
             secure=is_https,
             path="/",
         )

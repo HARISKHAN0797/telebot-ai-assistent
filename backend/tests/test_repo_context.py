@@ -33,3 +33,36 @@ def test_context_block_untrusted_and_budget():
     ctx=rc.build_project_context("o","r","main",paths,fetch,{"description":"demo repo","private":False,"language":"Python"})
     assert "untrusted" in ctx["prompt_block"] and "demo repo" in ctx["prompt_block"] and len(ctx["prompt_block"])<=rc.MAX_META_CHARS+200
     assert ctx["projects"]["package.json"]["name"]=="demo"
+
+# --- Nested manifest discovery (Audit Fix 01) ---
+def test_nested_requirements_discovered():
+    paths=["src/app.py","backend/requirements.txt","README.md"]
+    sel=rc.select_metadata_files(paths)
+    assert "backend/requirements.txt" in sel
+
+def test_nested_package_json_discovered():
+    paths=["frontend/package.json","src/index.js"]
+    assert "frontend/package.json" in rc.select_metadata_files(paths)
+
+def test_multiple_manifests_prioritized():
+    paths=["backend/requirements.txt","frontend/package.json","services/auth/pyproject.toml","docs/guide.md"]
+    sel=rc.select_metadata_files(paths)
+    assert len(sel)>=3 and "docs/guide.md" not in sel
+    # all three manifests rank before configs
+    assert set(["backend/requirements.txt","frontend/package.json","services/auth/pyproject.toml"]) <= set(sel)
+
+def test_vendored_dirs_excluded():
+    paths=["node_modules/pkg/package.json",".git/hooks/package.json","venv/lib/requirements.txt",
+           "dist/package.json","backend/requirements.txt"]
+    sel=rc.select_metadata_files(paths)
+    assert sel==["backend/requirements.txt"]
+
+def test_root_manifest_still_works():
+    paths=["package.json","requirements.txt","README.md","src/a.py"]
+    sel=rc.select_metadata_files(paths)
+    assert "package.json" in sel and "requirements.txt" in sel and "README.md" in sel
+
+def test_budget_respected_nested():
+    paths=[f"pkg{i}/package.json" for i in range(20)]+["README.md"]
+    sel=rc.select_metadata_files(paths)
+    assert len(sel)<=rc.MAX_META_FILES

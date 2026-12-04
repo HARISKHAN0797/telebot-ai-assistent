@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { api } from '../services/api'
+import { api, API_BASE_URL } from '../services/api'
 import { card, th, td, StatusBadge } from './pages'
 import { EmptyState, Skeleton, Badge, Input, Button } from '../components/ui.jsx'
 
@@ -12,7 +12,7 @@ function useEndpoint(path, params = {}) {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString()
   useEffect(() => {
     setBusy(true)
-    fetch(`http://localhost:8000${path}${qs ? '?' + qs : ''}`, { credentials: 'include' })
+    fetch(`${API_BASE_URL}${path}${qs ? '?' + qs : ''}`, { credentials: 'include' })
       .then(r => r.json())
       .then(d => { setData(d); setErr(d.detail || null); setBusy(false) })
       .catch(e => { setErr(e.message); setBusy(false) })
@@ -263,7 +263,7 @@ function AIReviewSection() {
   const run = async () => {
     setBusy(true); setErr(null); setResult(null)
     try {
-      const r = await fetch('http://localhost:8000/api/advanced/review-ai', {
+      const r = await fetch(`${API_BASE_URL}/api/advanced/review-ai`, {
         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ repo_url: repo, files: files.split(',').map(f => f.trim()).filter(Boolean), diff_text: diff || undefined })
       })
@@ -425,7 +425,7 @@ export function CodeDiffPage() {
   const run = async () => {
     setBusy(true); setErr(null); setResult(null)
     try {
-      const r = await fetch('http://localhost:8000/repository/modify', {
+      const r = await fetch(`${API_BASE_URL}/repository/modify`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-API-Key': sessionStorage.getItem('telebot_api_key') || '' },
         body: JSON.stringify({ repository_url: repo, change_request: req, target_files: files.split(',').map(f => f.trim()).filter(Boolean) })
       })
@@ -477,7 +477,7 @@ export function CodeDiffPage() {
 export function ReportsPage() {
   const [days, setDays] = useState(30)
   const { data, err } = useEndpoint('/api/advanced/report', { days })
-  const csvUrl = `http://localhost:8000/api/advanced/report.csv?days=${days}`
+  const csvUrl = `${API_BASE_URL}/api/advanced/report.csv?days=${days}`
   if (busy) return <div className={card}><Skeleton lines={5} /></div>
   const maxDay = Math.max(1, ...(data?.by_day || []).map(d => d.count))
   return (

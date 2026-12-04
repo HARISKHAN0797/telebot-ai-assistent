@@ -117,17 +117,34 @@ def build_structure_summary(repo_name: str, owner: str, branch: str, file_paths:
     }
 
 
+VENDORED_DIRS = ('node_modules/', '.git/', 'venv/', 'env/', '__pycache__/', 'dist/', 'build/',
+                 '.venv/', 'vendor/', 'third_party/', '.tox/', '.nox/')
+
+def _is_vendored(path: str) -> bool:
+    p = '/' + path.lower().lstrip('/')
+    return any('/' + d in p or p.startswith('/' + d) for d in VENDORED_DIRS)
+
 def select_metadata_files(all_paths: List[str]) -> List[str]:
-    """Pick the most useful metadata files, capped and prioritized."""
-    found = [p for p in all_paths if p in MANIFEST_CANDIDATES or p.startswith('README')]
-    # priority: manifests first, then readme/docs, then configs
+    """Pick the most useful metadata files at any repo depth, capped and prioritized.
+    Matches by basename so nested manifests (backend/requirements.txt,
+    frontend/package.json) are discovered; vendored/generated dirs excluded."""
+    candidates = set(MANIFEST_CANDIDATES)
+    found = []
+    for p in all_paths:
+        if _is_vendored(p):
+            continue
+        base = p.rsplit('/', 1)[-1]
+        if base in candidates or base.startswith('README'):
+            found.append(p)
+    # priority: manifests first, then readme/docs, then configs;
+    # within same rank prefer shallower paths then shorter names
     def rank(p):
         base = p.rsplit('/', 1)[-1]
         if base == 'package.json' or base in ('pyproject.toml', 'requirements.txt', 'go.mod', 'Cargo.toml'): return 0
         if base.startswith('README'): return 1
         if base in ('setup.py', 'Pipfile', 'pom.xml', 'build.gradle', 'composer.json'): return 2
         return 3
-    found.sort(key=lambda p: (rank(p), len(p)))
+    found.sort(key=lambda p: (rank(p), p.count('/'), len(p)))
     return found[:MAX_META_FILES]
 
 

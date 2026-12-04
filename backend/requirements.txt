@@ -7,6 +7,7 @@ python-multipart>=0.0.6
 requests>=2.31.0
 python-dotenv>=1.0.0
 openai>=1.0.0
+pytest>=7.4.0
 gitpython>=3.1.40
 cryptography>=42.0.0
 scikit-learn>=1.4.0

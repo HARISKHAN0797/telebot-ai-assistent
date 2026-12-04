@@ -12,7 +12,7 @@ from typing import List, Dict, Optional
 from dotenv import load_dotenv
 from openai import OpenAI, APITimeoutError
 from app.services.github import GitHubService
-from app.services import repo_context, import_graph, blast_radius
+from app.services import repo_context, import_graph, blast_radius, symbol_analyzer, change_impact
 
 # Load environment variables
 load_dotenv()
@@ -175,7 +175,30 @@ class AIService:
                 except Exception:
                     return None
             ctx = repo_context.build_project_context(owner, repo, branch, paths, fetch, repo_info)
-            return ctx["prompt_block"]
+            block = ctx["prompt_block"]
+            # symbol-level context: analyze scanned source files, append compact summary
+            try:
+                src = {p: c for p, c in
+                       ((fp, fetch(fp)) for fp in paths if fp.endswith(".py")) if c}
+                # limit to files likely relevant: reuse fetched metadata budget approach
+                src = dict(list(src.items())[:8])
+                if src:
+                    idx = symbol_analyzer.build_symbol_index(src)
+                    rel = symbol_analyzer.resolve_relationships(idx, paths)
+                    sym_lines = ["## Symbol Map (statically extracted — may be incomplete)"]
+                    for fp, ana in list(idx.items())[:6]:
+                        compact = symbol_analyzer.compact_symbol_context(ana, max_symbols=8)
+                        if compact:
+                            sym_lines.append(f"[{fp}]")
+                            sym_lines.append(compact)
+                            r = rel.get(fp, {})
+                            if r.get("inherits"):
+                                sym_lines.append("  inherits: " + ", ".join(f"{i['class']}<-{i['base']}" for i in r["inherits"][:4]))
+                    if len(sym_lines) > 1:
+                        block += "\n\n" + "\n".join(sym_lines)[:3000]
+            except Exception as e:
+                logger.warning(f"symbol context skipped: {e}")
+            return block
         except Exception as e:
             logger.warning(f"Context builder failed (non-fatal): {e}")
             return ""
@@ -1391,7 +1414,8 @@ Rules:
                 "fallback_used": False,
                 "attempt_count": final_gate.get("attempt", 1),
                 "repair_history": repair_history,
-                "signature_changes": sig.get("signature_changes", []) if 'sig' in dir() else []
+                "signature_changes": sig.get("signature_changes", []) if 'sig' in dir() else [],
+                "file_contents": file_contents
             }
 
         except ValueError as e:
@@ -1445,7 +1469,7 @@ Rules:
         return preview
 
     @staticmethod
-    def assess_modification_risk(change_request: str, target_files: List[str], changes: List[Dict]) -> Dict:
+    def assess_modification_risk(change_request: str, target_files: List[str], changes: List[Dict], impact: Dict = None) -> Dict:
         """
         Assess risk of code modification
 
@@ -1466,6 +1490,8 @@ Rules:
         if not target_files:
             target_files = []
             logger.info("No target_files provided for risk assessment, using empty list")
+        if not changes:
+            changes = []
 
         # Analyze target files
         for file_path in target_files:
@@ -1498,6 +1524,28 @@ Rules:
         elif len(changes) > 5:
             risk_score += 10
             reasons.append("Moderate number of changes")
+
+        # Dependency impact scoring (deterministic, explainable)
+        impact_notes = []
+        if impact:
+            counts = impact.get("counts", {})
+            n_direct = counts.get("direct", len(impact.get("directly_affected_files", [])))
+            n_indirect = counts.get("indirect", len(impact.get("indirectly_affected_files", [])))
+            affected = set(impact.get("directly_affected_files", [])) | set(impact.get("indirectly_affected_files", []))
+            # dedupe: count each affected file once
+            n_affected = len(affected)
+            if impact.get("impact_level") == "HIGH":
+                risk_score += 30
+                impact_notes.append("High dependency impact (protected path or wide blast radius)")
+            elif n_direct >= 2 or n_affected >= 5:
+                risk_score += 15
+                impact_notes.append(f"Moderate dependency impact ({n_direct} direct, {n_affected} total affected)")
+            elif n_affected >= 1:
+                risk_score += 8
+                impact_notes.append(f"Limited dependency impact ({n_affected} affected file(s))")
+            if impact.get("candidate_test_files"):
+                impact_notes.append(f"{len(impact['candidate_test_files'])} candidate test file(s) - coverage unverified")
+            reasons.extend(impact_notes)
 
         # Determine risk level
         if risk_score < 30:
@@ -1571,11 +1619,22 @@ Rules:
             else:
                 diff_preview = {"file": "", "changes": [], "unified_diff": ""}
 
-            # Step 3: Assess modification risk
+            # Step 3: Change impact analysis (feeds risk assessment)
+            impact_analysis = None
+            try:
+                mod_files = sorted({c.get("file") for c in all_changes if c.get("file")})
+                impact_analysis = change_impact.analyze_impact(
+                    mod_files, code_changes.get("file_contents") or {},
+                    all_repo_paths=mod_files)
+            except Exception as e:
+                logger.warning(f"Impact analysis skipped: {e}")
+
+            # Step 4: Assess modification risk (consumes impact data)
             risk_assessment = AIService.assess_modification_risk(
                 change_request,
                 effective_target_files,
-                all_changes
+                all_changes,
+                impact=impact_analysis
             )
 
             # Step 4: Generate modification summary
@@ -1594,8 +1653,12 @@ Rules:
                 "target_files": effective_target_files,
                 "provider": code_changes.get("provider", "unknown"),
                 "model": code_changes.get("model"),
-                "fallback_used": code_changes.get("fallback_used", False)
+                "fallback_used": code_changes.get("fallback_used", False),
+                "attempt_count": code_changes.get("attempt_count"),
+                "repair_history": code_changes.get("repair_history"),
+                "signature_changes": code_changes.get("signature_changes")
             }
+            result["impact_analysis"] = impact_analysis
 
             logger.info(f"Code modification generation completed: {risk_assessment['risk_level']}")
             logger.info(f"Files modified: {len(effective_target_files)}")
